@@ -77,3 +77,7 @@ _to_delete/
 # Local Windows helpers to start/stop the app without Docker (kept on disk, not in Git)
 run_skinwise.bat
 stop_skinwise.bat
+
+# Local demo launchers (not part of the project)
+start_demo.bat
+stop_demo.bat
