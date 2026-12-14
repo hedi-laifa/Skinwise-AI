@@ -81,3 +81,4 @@ stop_skinwise.bat
 # Local demo launchers (not part of the project)
 start_demo.bat
 stop_demo.bat
+open_mlflow.bat

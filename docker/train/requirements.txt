@@ -1,0 +1,11 @@
+# Training + orchestration environment (used by docker/train/Dockerfile)
+# torch / torchvision (CPU) are installed separately in the Dockerfile
+numpy>=1.26,<3
+Pillow>=10.2,<12
+scikit-learn>=1.4
+pandas>=2.1
+onnx>=1.16,<2
+onnxruntime>=1.17,<2
+mlflow==3.18.0          # same version as the local .venv (shared mlruns.db schema)
+dvc==3.67.1
+prefect>=3.0,<4.0

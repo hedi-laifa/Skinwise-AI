@@ -88,6 +88,24 @@ To look at the training runs:
 mlflow ui --backend-store-uri sqlite:///mlruns.db --port 5000
 ```
 
+## Orchestration (Prefect)
+
+`flows/skinwise_flow.py` defines two flows:
+
+- `skinwise-ingest` (every day at 02:00): `dvc pull`, then `dvc status` to see whether the data, code or params changed.
+- `skinwise-retrain` (every Monday at 03:00): runs the ingest flow and retrains only if something changed (`dvc repro evaluate`: prepare, train, export ONNX, evaluate). `train.py` logs the run to MLflow and promotes the new version to Production. A quality gate then compares the new test Macro-F1 with the previous one. If the new model is worse, the previous model files are restored and the previous MLflow version goes back to Production (rollback). Otherwise the new artifacts are pushed with `dvc push`.
+
+Prefect runs in Docker (`docker-compose.prefect.yml`): `prefect-server` serves the UI and API, and `prefect-flows` serves the two scheduled deployments. It uses the training image `docker/train/Dockerfile` (PyTorch CPU, DVC, MLflow, Prefect), with the project folder mounted at `/app`.
+
+```bash
+docker compose -f docker-compose.prefect.yml up -d --build   # or double-click start_prefect.bat
+# Prefect UI: http://127.0.0.1:4200
+docker compose -f docker-compose.prefect.yml down            # or stop_prefect.bat
+```
+
+To retrain on demand, open Deployments, choose `weekly-retrain`, click Run, then Custom run, and set `force` to true. For a quick demo, set `epochs: 1` in `params.yaml` first.
+You can also start a run from the Prefect UI (Deployments, then Run).
+
 ## API
 
 | Method | Route | What it does |

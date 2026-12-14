@@ -30,9 +30,7 @@ stages:
       md5: c547607dbbe2959cd3e941e458a227ae
       size: 9523
   train:
-    cmd: python -m src.models.train --data-dir data/raw/acne_1024 --epochs 15 
-      --batch-size 32 --output-path models/best_model.pth --onnx-path 
-      models/best_model.onnx
+    cmd: python -m src.models.train --data-dir data/raw/acne_1024 --epochs 15 --batch-size 32 --lr 0.0001 --weight-decay 0.01 --seed 42 --output-path models/best_model.pth --onnx-path models/best_model.onnx
     deps:
     - path: data/processed/train.csv
       hash: md5

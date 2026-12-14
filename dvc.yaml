@@ -18,7 +18,7 @@ stages:
       - data/processed/test.csv
 
   train:
-    cmd: python -m src.models.train --data-dir data/raw/acne_1024 --epochs 15 --batch-size 32 --output-path models/best_model.pth --onnx-path models/best_model.onnx
+    cmd: python -m src.models.train --data-dir data/raw/acne_1024 --epochs ${train.epochs} --batch-size ${train.batch_size} --lr ${train.learning_rate} --weight-decay ${train.weight_decay} --seed ${train.seed} --output-path models/best_model.pth --onnx-path models/best_model.onnx
     deps:
       - data/raw/acne_1024
       - data/processed/train.csv
