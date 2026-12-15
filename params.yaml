@@ -8,3 +8,7 @@ train:
   freeze_backbone: false
   pretrained: true
   num_classes: 4
+
+cv:
+  folds: 5
+  epochs: 15

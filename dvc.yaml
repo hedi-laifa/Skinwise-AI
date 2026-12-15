@@ -94,3 +94,31 @@ stages:
     metrics:
       - eval_metrics_baseline.json:
           cache: false
+
+  build_reference:   # reference sample for drift detection (validation split, served model)
+    cmd: python -m src.monitoring.reference --onnx models/best_model.onnx --data-dir data/raw/acne_1024
+    deps:
+      - models/best_model.onnx
+      - data/processed/val.csv
+      - src/monitoring/reference.py
+    outs:
+      - monitoring/reference.csv:
+          cache: false
+
+  cross_validate:    # 5-fold cross-validation on train + val (long: use a GPU)
+    cmd: python -m src.models.cross_validate --folds ${cv.folds} --epochs ${cv.epochs} --batch-size ${train.batch_size} --lr ${train.learning_rate} --weight-decay ${train.weight_decay} --seed ${train.seed}
+    deps:
+      - data/raw/acne_1024
+      - src/data/dataset.py
+      - src/data/transforms.py
+      - src/models/architecture.py
+      - src/models/cross_validate.py
+    params:
+      - cv
+      - train.batch_size
+      - train.learning_rate
+      - train.weight_decay
+      - train.seed
+    metrics:
+      - cv_metrics.json:
+          cache: false

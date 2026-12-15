@@ -1,5 +1,6 @@
 """Production PyTorch Dataset and DataLoader pipeline for the ACNE04 dataset (4 severity classes)."""
 
+from hashlib import md5
 import logging
 import random
 from pathlib import Path
@@ -57,6 +58,10 @@ EXCLUDED_DIRECTORIES: Tuple[str, ...] = (
     "small_1024_renamed",
     "acne3_512_selection",
 )
+
+# Photos added after the first release (src/data/ingest.py) carry this prefix. They only go to the
+# train and validation splits: the test split stays frozen, so models can be compared over time.
+INGESTED_PREFIX: str = "ingested_"
 
 TransformCallable = Callable[[Image.Image], torch.Tensor]
 
@@ -307,8 +312,11 @@ def stratified_split_samples(
             f"Split ratios must sum to 1.0, got {train_ratio + val_ratio + test_ratio:.4f}."
         )
 
+    ingested = [item for item in samples if Path(item[0]).name.startswith(INGESTED_PREFIX)]
     by_class: Dict[int, List[Tuple[Path, int]]] = {}
     for item in samples:
+        if Path(item[0]).name.startswith(INGESTED_PREFIX):
+            continue
         by_class.setdefault(item[1], []).append(item)
 
     rng = random.Random(seed)
@@ -330,6 +338,12 @@ def stratified_split_samples(
         train_samples.extend(class_items[:n_train])
         val_samples.extend(class_items[n_train : n_train + n_val])
         test_samples.extend(class_items[n_train + n_val :])
+
+    # The name decides the split, so a photo never moves when others are added later
+    val_share = val_ratio / (train_ratio + val_ratio)
+    for item in ingested:
+        bucket = int(md5(Path(item[0]).name.encode()).hexdigest(), 16) % 1000 / 1000
+        (val_samples if bucket < val_share else train_samples).append(item)
 
     return train_samples, val_samples, test_samples
 
