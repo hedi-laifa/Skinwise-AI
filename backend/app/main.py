@@ -1,12 +1,14 @@
 """FastAPI & ONNX Runtime backend for SkinWise AI (ACNE04 4-class classification)."""
 
 from contextlib import asynccontextmanager
+import hashlib
 import io
 import logging
 import os
 from pathlib import Path
 import time
-from typing import AsyncIterator, Dict, List, Optional, Set
+from typing import AsyncIterator, Awaitable, Callable, Dict, List, Optional, Set
+from uuid import uuid4
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -14,10 +16,14 @@ from fastapi.responses import Response
 import numpy as np
 import onnxruntime as ort
 from PIL import Image, UnidentifiedImageError
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
+from backend.app import monitoring
 from backend.app.inference import compute_gradcam, load_classifier_weights, render_gradcam_png
 from backend.app.schemas import (
     ErrorResponse,
+    FeedbackRequest,
+    FeedbackResponse,
     HealthResponse,
     ModelMetadataResponse,
     PredictionResponse,
@@ -106,18 +112,47 @@ def load_onnx_session(model_path: str | Path) -> Optional[ort.InferenceSession]:
         return None
 
 
+def load_model_into_state(application: FastAPI, model_path: str | Path) -> None:
+    """Load a model, its Grad-CAM weights and its version. Keep the current model if loading fails."""
+    path = Path(model_path)
+    mtime = path.stat().st_mtime_ns if path.is_file() else None
+    session = load_onnx_session(path)
+    if session is not None:
+        application.state.classifier_weights = load_classifier_weights(path)
+        application.state.model_version = hashlib.sha256(path.read_bytes()).hexdigest()[:12]
+        application.state.ort_session = session
+        application.state.onnx_model_path = str(path)
+    # Remember the file that was tried, so a broken file is not reloaded on every request
+    application.state.model_mtime = mtime
+
+
+def refresh_model(application: FastAPI) -> None:
+    """Load the model when it appears, and reload it when the deployed file changes.
+
+    This is how a promotion or a rollback (src.deployment.serving) reaches a running API.
+    """
+    state = application.state
+    if state.ort_session is not None and state.model_mtime is None:
+        return  # session injected by a test
+    path = Path(state.onnx_model_path)
+    env_path = os.getenv("ONNX_MODEL_PATH")
+    if env_path and Path(env_path).is_file():
+        path = Path(env_path)
+    if not path.is_file():
+        return
+    if str(path) != state.onnx_model_path or path.stat().st_mtime_ns != state.model_mtime:
+        load_model_into_state(application, path)
+
+
 @asynccontextmanager
 async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     """Manage startup and shutdown lifecycle for the ONNX Runtime session."""
-    onnx_path = getattr(application.state, "onnx_model_path", DEFAULT_ONNX_PATH)
-    application.state.onnx_model_path = str(onnx_path)
-    if getattr(application.state, "ort_session", None) is None:
-        application.state.ort_session = load_onnx_session(onnx_path)
-    if getattr(application.state, "classifier_weights", None) is None and Path(onnx_path).is_file():
-        application.state.classifier_weights = load_classifier_weights(onnx_path)
+    monitoring.configure_json_logging()
+    refresh_model(application)
     yield
     application.state.ort_session = None
     application.state.classifier_weights = None
+    application.state.model_mtime = None
 
 
 app = FastAPI(
@@ -139,15 +174,45 @@ app.add_middleware(
 app.state.onnx_model_path = DEFAULT_ONNX_PATH
 app.state.ort_session = None
 app.state.classifier_weights = None
+app.state.model_version = None
+app.state.model_mtime = None
+
+
+@app.middleware("http")
+async def observe_requests(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """Count and time every request, and log server errors as JSON."""
+    start = time.perf_counter()
+    status_code = 500
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+        return response
+    except Exception:
+        monitoring.logger.exception("Unhandled error", extra={"fields": {"path": request.url.path}})
+        raise
+    finally:
+        # Use the route template, not the raw URL, so unknown paths cannot create new label values
+        route = getattr(request.scope.get("route"), "path", "unmatched")
+        duration = time.perf_counter() - start
+        monitoring.HTTP_REQUESTS.labels(request.method, route, str(status_code)).inc()
+        monitoring.HTTP_LATENCY.labels(route).observe(duration)
+        if status_code >= 400:
+            monitoring.logger.warning(
+                "Request failed",
+                extra={"fields": {
+                    "method": request.method, "route": route,
+                    "status": status_code, "duration_ms": round(duration * 1000, 2),
+                }},
+            )
 
 
 def get_session_or_503(request: Request) -> ort.InferenceSession:
     """Return the loaded ONNX session (loading it lazily), or raise HTTP 503 if the model is missing."""
-    session: Optional[ort.InferenceSession] = getattr(request.app.state, "ort_session", None)
-    onnx_path = getattr(request.app.state, "onnx_model_path", DEFAULT_ONNX_PATH)
-    if session is None and Path(onnx_path).is_file():
-        session = load_onnx_session(onnx_path)
-        request.app.state.ort_session = session
+    refresh_model(request.app)
+    session: Optional[ort.InferenceSession] = request.app.state.ort_session
+    onnx_path = request.app.state.onnx_model_path
 
     if session is None:
         raise HTTPException(
@@ -238,11 +303,9 @@ def compute_softmax(logits: np.ndarray) -> np.ndarray:
 )
 async def health_check(request: Request) -> HealthResponse:
     """Return API health status and whether the ONNX model is loaded in memory."""
-    session = getattr(request.app.state, "ort_session", None)
-    onnx_path = getattr(request.app.state, "onnx_model_path", DEFAULT_ONNX_PATH)
-    if session is None and Path(onnx_path).is_file():
-        session = load_onnx_session(onnx_path)
-        request.app.state.ort_session = session
+    refresh_model(request.app)
+    session = request.app.state.ort_session
+    onnx_path = request.app.state.onnx_model_path
 
     is_loaded = session is not None
     gpu_available, gpu_device = detect_gpu()
@@ -252,6 +315,7 @@ async def health_check(request: Request) -> HealthResponse:
         onnx_model_path=str(onnx_path),
         gpu_available=gpu_available,
         gpu_device=gpu_device,
+        model_version=request.app.state.model_version,
     )
 
 
@@ -313,13 +377,47 @@ async def predict(
         for class_name, prob in zip(CLASS_NAMES, probs)
     }
 
+    prediction_id = uuid4().hex
+    monitoring.record_prediction(
+        prediction_id=prediction_id,
+        image=pil_image,
+        class_index=pred_idx,
+        class_name=pred_class,
+        confidence=confidence,
+        latency_ms=round(latency_ms, 3),
+        model_version=request.app.state.model_version,
+    )
+
     return PredictionResponse(
+        prediction_id=prediction_id,
         predicted_class=pred_class,
         predicted_class_index=pred_idx,
         confidence=confidence,
         latency_ms=round(latency_ms, 3),
         probabilities=prob_dict,
     )
+
+
+@app.post(
+    "/feedback",
+    response_model=FeedbackResponse,
+    responses={status.HTTP_404_NOT_FOUND: {"model": ErrorResponse}},
+    summary="Send the true grade of an earlier prediction",
+)
+def feedback(body: FeedbackRequest) -> FeedbackResponse:
+    """Store the confirmed grade. These labels are used to measure the model in production."""
+    if not monitoring.prediction_exists(body.prediction_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unknown prediction_id.")
+    monitoring.record_feedback(body.prediction_id, body.true_class_index)
+    return FeedbackResponse(status="recorded")
+
+
+@app.get("/metrics", include_in_schema=False)
+def prometheus_metrics(request: Request) -> Response:
+    """Metrics in the Prometheus text format."""
+    refresh_model(request.app)
+    monitoring.MODEL_LOADED.set(1 if request.app.state.ort_session is not None else 0)
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
 @app.post(

@@ -1,0 +1,23 @@
+# Thresholds used by the monitoring flow, the quality gate and the integration tests.
+
+success_criteria:              # targets the served model has to meet
+  min_test_macro_f1: 0.70      # main metric: the classes are imbalanced
+  min_test_accuracy: 0.75
+  max_inference_latency_ms: 100   # one image, ONNX Runtime on CPU
+
+quality_gate:
+  tolerance: 0.01              # a new model may lose at most 0.01 Macro-F1 on the frozen test set
+
+drift:
+  window: 200                  # last N predictions compared with the reference
+  min_samples: 50              # below this, no decision is taken
+  p_value: 0.01                # a column drifts when its test gives p < 0.01 (KS / chi-square)
+  data_drift_share: 0.5        # data drift when at least half of the image features drift
+
+performance:                   # measured on predictions labelled through POST /feedback
+  window: 200
+  min_feedback: 30
+  min_macro_f1: 0.60           # below this, the model is considered degraded
+
+retraining:
+  cooldown_days: 7             # at most one monitoring-triggered retraining per week

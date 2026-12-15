@@ -40,6 +40,10 @@ class HealthResponse(BaseModel):
         default=None,
         description="GPU device name (e.g. 'NVIDIA GeForce RTX 3080') when available, else null.",
     )
+    model_version: Optional[str] = Field(
+        default=None,
+        description="First 12 characters of the SHA-256 of the loaded ONNX file.",
+    )
 
 
 class ModelMetadataResponse(BaseModel):
@@ -94,6 +98,7 @@ class PredictionResponse(BaseModel):
         protected_namespaces=(),
         json_schema_extra={
             "example": {
+                "prediction_id": "3f2b8c0e6f5d4c0c9a1b7d5e2f4a6b8c",
                 "predicted_class": "Moderate (Level 1)",
                 "predicted_class_index": 1,
                 "confidence": 0.7842,
@@ -108,6 +113,10 @@ class PredictionResponse(BaseModel):
         },
     )
 
+    prediction_id: str = Field(
+        ...,
+        description="Identifier to use with POST /feedback.",
+    )
     predicted_class: str = Field(
         ...,
         description="Human-readable name of the highest-probability severity class.",
@@ -133,6 +142,21 @@ class PredictionResponse(BaseModel):
         ...,
         description="Mapping of each of the 4 class names to its softmax probability.",
     )
+
+
+class FeedbackRequest(BaseModel):
+    """Request schema for POST /feedback."""
+
+    prediction_id: str = Field(
+        ..., pattern="^[0-9a-f]{32}$", description="Value returned by POST /predict."
+    )
+    true_class_index: int = Field(..., ge=0, le=3, description="Confirmed grade (0-3).")
+
+
+class FeedbackResponse(BaseModel):
+    """Response schema for POST /feedback."""
+
+    status: Literal["recorded"]
 
 
 class ErrorResponse(BaseModel):
