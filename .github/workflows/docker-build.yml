@@ -37,6 +37,7 @@ jobs:
           file: backend/Dockerfile
           target: runtime
           push: false
+          load: true      # the next step runs this image
           tags: skinwise-backend:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
@@ -48,8 +49,7 @@ jobs:
             -p 8000:8000 \
             -e ONNX_MODEL_PATH=/app/backend/app/best_model.onnx \
             skinwise-backend:ci
-          sleep 8
-          curl --fail --retry 3 --retry-delay 2 http://localhost:8000/health || \
+          curl --fail --retry 20 --retry-delay 2 --retry-all-errors http://localhost:8000/health || \
             (docker logs skinwise-backend-test && exit 1)
           docker stop skinwise-backend-test
 
