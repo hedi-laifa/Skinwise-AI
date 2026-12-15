@@ -462,10 +462,10 @@ def train_model(
                 )
                 mlflow.log_artifact(str(onnx_path), artifact_path="onnx")
 
-        # Register best model in the MLflow Model Registry and promote to Production
+        # Register the best model in the MLflow Model Registry, in Staging
         run_id = mlflow.active_run().info.run_id
         model_uri = f"runs:/{run_id}/checkpoints/{best_model_path.name}"
-        registered_version = _register_and_promote(
+        registered_version = _register_in_staging(
             tracking_uri=config.tracking_uri,
             model_uri=model_uri,
             registered_model_name=config.registered_model_name,
@@ -473,7 +473,7 @@ def train_model(
             best_val_acc=best_val_acc,
         )
         logger.info(
-            "Registered model '%s' version %s as Production (Val Macro-F1: %.4f).",
+            "Registered model '%s' version %s in Staging (Val Macro-F1: %.4f).",
             config.registered_model_name,
             registered_version,
             best_val_f1,
@@ -482,17 +482,16 @@ def train_model(
     return model, best_val_f1, best_model_path
 
 
-def _register_and_promote(
+def _register_in_staging(
     tracking_uri: str,
     model_uri: str,
     registered_model_name: str,
     best_val_f1: float,
     best_val_acc: float,
 ) -> str:
-    """Register a run artifact in the MLflow Model Registry and transition it to Production.
+    """Register a run artifact in the MLflow Model Registry and put it in Staging.
 
-    Any existing Production version is demoted to Staging before the new version
-    is promoted, so the registry always has exactly one Production model.
+    The Production version is left untouched until the new model passes the quality gate.
 
     Returns:
         The new model version string (e.g. "3").
@@ -526,26 +525,12 @@ def _register_and_promote(
     )
     new_version = mv.version
 
-    # Demote any current Production versions to Staging before promoting the new one
-    for existing in client.search_model_versions(f"name='{registered_model_name}'"):
-        if existing.current_stage == "Production" and existing.version != new_version:
-            client.transition_model_version_stage(
-                name=registered_model_name,
-                version=existing.version,
-                stage="Staging",
-                archive_existing_versions=False,
-            )
-            logger.info(
-                "Demoted previous Production version %s to Staging.",
-                existing.version,
-            )
-
-    # Promote the new version to Production
+    # Staging only: src.deployment.serving moves it to Production after the quality gate
     client.transition_model_version_stage(
         name=registered_model_name,
         version=new_version,
-        stage="Production",
-        archive_existing_versions=False,
+        stage="Staging",
+        archive_existing_versions=True,
     )
 
     return new_version

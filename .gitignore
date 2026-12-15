@@ -30,6 +30,7 @@ mlruns/
 mlartifacts/
 mlruns.db
 mlruns_kaggle.db
+mlruns_backup.db
 .dvc/tmp/
 .dvc/cache/
 
@@ -77,3 +78,15 @@ _to_delete/
 # Local Windows helpers to start/stop the app without Docker (kept on disk, not in Git)
 run_skinwise.bat
 stop_skinwise.bat
+
+# Local demo launchers (not part of the project)
+start_demo.bat
+stop_demo.bat
+open_mlflow.bat
+
+# Production logs and monitoring results
+/monitoring/logs/**
+!/monitoring/logs/.gitkeep
+
+# State written by scripts/deploy.sh
+/deploy/.state/

@@ -1,9 +1,10 @@
 # ==============================================================================
-# SkinWise AI - Production stack
-# Launch with: docker-compose up --build
-#   Frontend : http://localhost:5173   (nginx serving the React build)
-#   Backend  : http://localhost:8000   (Swagger docs: /docs)
-# For development with hot-reload, run the services without Docker (see README).
+# SkinWise AI - dev environment (images built from the local code)
+#   docker compose up --build
+#   with monitoring: docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up --build
+#   Frontend : http://localhost:5173   (nginx: React build + proxy /api -> backend)
+#   Backend  : http://localhost:8000   (Swagger docs: /docs, metrics: /metrics)
+# Staging and prod use docker-compose.deploy.yml.
 # ==============================================================================
 
 services:
@@ -17,7 +18,13 @@ services:
     ports:
       - "8000:8000"
     environment:
-      - ONNX_MODEL_PATH=/app/backend/app/best_model.onnx
+      - APP_ENV=dev
+      # Model promoted by the retraining flow. Until there is one, the model of the image is used.
+      - ONNX_MODEL_PATH=/app/models/serving/best_model.onnx
+      - MONITORING_LOG_DIR=/app/monitoring/logs
+    volumes:
+      - ./models/serving:/app/models/serving:ro
+      - ./monitoring/logs:/app/monitoring/logs
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 15s
@@ -33,9 +40,6 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
       target: runtime
-      args:
-        # The browser calls the API directly on the host's port 8000
-        VITE_API_BASE_URL: http://localhost:8000
     image: skinwise-frontend:latest
     container_name: skinwise-frontend
     ports:

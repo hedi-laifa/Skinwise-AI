@@ -1,0 +1,54 @@
+groups:
+  - name: skinwise-service
+    rules:
+      - alert: ApiDown
+        expr: up{job="skinwise-api"} == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: The API does not answer. Check the backend container logs, then roll back if needed.
+
+      - alert: ModelNotLoaded
+        expr: skinwise_model_loaded == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: The API runs without a model, so every prediction fails with a 503.
+
+      - alert: HighErrorRate
+        expr: |
+          sum(rate(skinwise_http_requests_total{status=~"5.."}[5m]))
+            / sum(rate(skinwise_http_requests_total[5m])) > 0.05
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: More than 5 % of the requests fail with a server error.
+
+      - alert: HighLatency
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(skinwise_http_request_duration_seconds_bucket{route="/predict"}[5m]))) > 1
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: The 95th percentile of the /predict duration is above 1 second.
+
+  - name: skinwise-model
+    rules:
+      - alert: DataDrift
+        expr: skinwise_data_drift == 1
+        labels: {severity: warning}
+        annotations:
+          summary: The photos received differ from the reference. See monitoring/logs/drift_report.html.
+
+      - alert: PredictionDrift
+        expr: skinwise_prediction_drift == 1
+        labels: {severity: warning}
+        annotations:
+          summary: The predicted grades or their confidence differ from the reference.
+
+      - alert: ModelPerformanceDegraded
+        expr: skinwise_performance_degraded == 1
+        labels: {severity: critical}
+        annotations:
+          summary: The Macro-F1 measured on the labelled predictions is below its threshold.

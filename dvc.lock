@@ -11,8 +11,8 @@ stages:
       nfiles: 1378
     - path: src/data/dataset.py
       hash: md5
-      md5: b3497867af77e26857c8e58955312c46
-      size: 16824
+      md5: e4408f0f512b8cce5d40c7ac3db05efe
+      size: 17579
     params:
       params.yaml:
         train.seed: 42
@@ -31,8 +31,8 @@ stages:
       size: 9523
   train:
     cmd: python -m src.models.train --data-dir data/raw/acne_1024 --epochs 15 
-      --batch-size 32 --output-path models/best_model.pth --onnx-path 
-      models/best_model.onnx
+      --batch-size 32 --lr 0.0001 --weight-decay 0.01 --seed 42 --output-path 
+      models/best_model.pth --onnx-path models/best_model.onnx
     deps:
     - path: data/processed/train.csv
       hash: md5
@@ -49,8 +49,8 @@ stages:
       nfiles: 1378
     - path: src/data/dataset.py
       hash: md5
-      md5: b3497867af77e26857c8e58955312c46
-      size: 16824
+      md5: e4408f0f512b8cce5d40c7ac3db05efe
+      size: 17579
     - path: src/data/transforms.py
       hash: md5
       md5: b3be9f7640dae11b132e803b0f01bbe9
@@ -61,8 +61,8 @@ stages:
       size: 2554
     - path: src/models/train.py
       hash: md5
-      md5: f6ab659856fea69f9629c76282499ab1
-      size: 22206
+      md5: f19dd4bc5877a69214cc98ece8696d71
+      size: 21523
     params:
       params.yaml:
         train.batch_size: 32
@@ -90,8 +90,8 @@ stages:
       size: 2554
     - path: src/models/train.py
       hash: md5
-      md5: f6ab659856fea69f9629c76282499ab1
-      size: 22206
+      md5: f19dd4bc5877a69214cc98ece8696d71
+      size: 21523
     outs:
     - path: backend/app/best_model.onnx
       hash: md5
@@ -179,8 +179,8 @@ stages:
       nfiles: 1378
     - path: src/data/dataset.py
       hash: md5
-      md5: b3497867af77e26857c8e58955312c46
-      size: 16824
+      md5: e4408f0f512b8cce5d40c7ac3db05efe
+      size: 17579
     - path: src/data/transforms.py
       hash: md5
       md5: b3be9f7640dae11b132e803b0f01bbe9
@@ -219,3 +219,24 @@ stages:
       hash: md5
       md5: 89ca18828404c6b49d470c79b6853958
       size: 1026
+  build_reference:
+    cmd: python -m src.monitoring.reference --onnx models/best_model.onnx 
+      --data-dir data/raw/acne_1024
+    deps:
+    - path: data/processed/val.csv
+      hash: md5
+      md5: c547607dbbe2959cd3e941e458a227ae
+      size: 9523
+    - path: models/best_model.onnx
+      hash: md5
+      md5: 0b611125eb1e497b06a1c8f157eed61c
+      size: 16041465
+    - path: src/monitoring/reference.py
+      hash: md5
+      md5: 962aa704b92b1361beb1fc18cc6e9b37
+      size: 2299
+    outs:
+    - path: monitoring/reference.csv
+      hash: md5
+      md5: 9a268b918b6c6892c3ef3df3433da729
+      size: 13864

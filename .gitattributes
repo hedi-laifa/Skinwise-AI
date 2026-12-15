@@ -1,0 +1,7 @@
+# Same line endings on every machine: DVC hashes the code, and deploy.sh must run on Linux
+*.py   text eol=lf
+*.sh   text eol=lf
+*.yaml text eol=lf
+*.yml  text eol=lf
+*.csv  text eol=lf
+*.bat  -text
