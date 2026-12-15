@@ -6,8 +6,8 @@ REM opens their pages, then shows a menu for the demo and to stop everything.
 REM ==========================================================================
 cd /d "%~dp0"
 title SkinWise AI
-set "APP=docker compose -f docker-compose.yml -f docker-compose.monitoring.yml"
-set "ORCH=docker compose -f docker-compose.prefect.yml"
+set "SKINWISE=docker compose --profile mlops"
+set "MODEL_URL=https://github.com/hedi-laifa/Skinwise-AI/releases/download/model/best_model.onnx"
 
 docker info >nul 2>&1
 if not errorlevel 1 goto docker_ready
@@ -23,25 +23,19 @@ docker info >nul 2>&1
 if errorlevel 1 goto wait_docker
 :docker_ready
 
-echo.
-echo [1/3] MLflow and Prefect (the first time takes several minutes)...
-%ORCH% up -d --build
-if errorlevel 1 goto failed
-
 if exist "backend\app\best_model.onnx" goto model_ready
-echo.
-echo       Downloading the model with DVC...
-%ORCH% run --rm --no-deps prefect-flows sh -c "dvc pull -r github models/best_model.onnx && cp models/best_model.onnx backend/app/best_model.onnx"
+echo Downloading the model...
+curl -fL "%MODEL_URL%" -o "backend\app\best_model.onnx"
 if errorlevel 1 goto failed
 :model_ready
 
 echo.
-echo [2/3] App, API, Prometheus and Grafana...
-%APP% up -d --build --wait
+echo Starting everything (the first time takes several minutes)...
+%SKINWISE% up -d --build --wait --remove-orphans
 if errorlevel 1 goto failed
 
 echo.
-echo [3/3] Opening the pages...
+echo Opening the pages...
 timeout /t 10 /nobreak >nul
 call :open_pages
 
@@ -59,7 +53,7 @@ echo   Prefect      http://localhost:4200/deployments
 echo ----------------------------------------------------------
 echo   1  Open the pages again
 echo   2  Demo: send 200 normal photos  (all green)
-echo   3  Demo: send 200 blurred photos (triggers the alerts)
+echo   3  Demo: send 200 blurred photos (triggers the alerts), then back to normal
 echo   4  STOP everything
 echo ==========================================================
 choice /c 1234 /n /m "Your choice (1-4): "
@@ -70,20 +64,25 @@ call :open_pages
 goto menu
 
 :normal
-%ORCH% exec prefect-flows python scripts/demo_traffic.py normal --url http://host.docker.internal:8000
+call :send normal
 goto menu
 
 :blurred
-%ORCH% exec prefect-flows python scripts/demo_traffic.py blurred --url http://host.docker.internal:8000
+call :send blurred
 echo.
-echo The alerts appear in Grafana and Prometheus within 30 seconds.
-echo Choose 2 afterwards to go back to normal.
+echo The alerts turn red in Grafana and Prometheus within 30 seconds.
+echo When you have shown them, press a key to send normal photos again.
+pause >nul
+call :send normal
 goto menu
+
+:send
+%SKINWISE% exec prefect-flows python -m src.monitoring.demo_traffic %1 --url http://backend:8000
+exit /b 0
 
 :stop
 echo Stopping everything...
-%APP% down
-%ORCH% down
+%SKINWISE% down
 echo Stopped.
 pause
 exit /b 0

@@ -33,7 +33,7 @@ flowchart TB
         ci --> build[Build images<br>push to GHCR] --> staging[Staging<br>smoke test] --> prod[Prod<br>smoke test]
         prod -- failure --> rollback[Previous tag]
     end
-    dvc -- model --> build
+    gate -- release "model" --> build
 ```
 
 ## Environments
@@ -41,7 +41,7 @@ flowchart TB
 | | Dev | Staging | Prod |
 |---|---|---|---|
 | Images | built from the local code | from GHCR | from GHCR, same tag as staging |
-| Started by | `docker compose up` | CD, or `scripts/deploy.sh staging TAG` | CD after staging, or `scripts/deploy.sh prod TAG` |
+| Started by | `docker compose --profile mlops up` | CD, or `deploy/deploy.sh staging TAG` | CD after staging, or `deploy/deploy.sh prod TAG` |
 | Model | `models/serving/` (hot reload), else the one in the image | inside the image | inside the image |
 | App / API | 5173 / 8000 | 5174 / 8001 | 8080 / 8002 |
 | Grafana / Prometheus | 3000 / 9090 | 3001 / 9091 | 3002 / 9092 |
@@ -53,8 +53,8 @@ flowchart TB
    frozen: new photos only go to the train and validation splits.
 3. Accepted: the model goes to **Production** in MLflow and is copied to `models/serving/`. The dev API
    reloads it without a restart. Rejected: it is **Archived** and nothing changes for the users.
-4. Commit `dvc.lock` and push. The CD builds an image that contains this model and deploys it to
-   staging, then prod.
+4. Upload the model to the GitHub release `model`, commit `dvc.lock` and push. The CD checks that the file is
+   the version of `dvc.lock`, builds an image that contains it, and deploys it to staging, then prod.
 
 ## Choices
 

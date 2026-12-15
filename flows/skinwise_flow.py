@@ -33,10 +33,10 @@ from prefect import flow, get_run_logger, task
 import yaml
 
 from backend.app.monitoring import append_jsonl
-from src.deployment import serving
+from src.models import serving
 
 ROOT = Path(__file__).resolve().parents[1]
-METRICS_FILE = ROOT / "eval_metrics.json"
+METRICS_FILE = ROOT / "metrics" / "eval.json"
 BACKUP_DIR = ROOT / "models" / "_previous"
 # Files restored if the new model fails the quality gate
 MODEL_FILES = [
@@ -212,7 +212,7 @@ def restore_previous_files() -> None:
 def deploy_model() -> dict:
     """Serve the new model (the API reloads it) and move it to Production in MLflow."""
     version = serving.version_in_stage("Staging", TRACKING_URI)
-    info = serving.promote(ROOT / "models" / "best_model.onnx", SERVING_DIR, registry_version=version)
+    info = serving.promote(ROOT / "models" / "best_model.onnx", SERVING_DIR, version, METRICS_FILE)
     if version:
         serving.set_stage(version, "Production", TRACKING_URI)
     get_run_logger().info("Model deployed: %s", info)

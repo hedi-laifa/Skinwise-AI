@@ -37,6 +37,7 @@ COPY --from=builder /opt/venv /opt/venv
 # The API code and the exported ONNX model (backend/app/best_model.onnx); tests are not copied
 COPY backend/__init__.py /app/backend/__init__.py
 COPY backend/app /app/backend/app
+COPY metrics/eval.json /app/metrics/eval.json
 
 # Run as an unprivileged user instead of root
 RUN useradd --create-home --uid 1000 appuser

@@ -1,4 +1,4 @@
-# Training + orchestration environment (used by docker/train/Dockerfile)
+# Training + orchestration environment (used by src/Dockerfile)
 # torch / torchvision (CPU) are installed separately in the Dockerfile
 numpy>=1.26,<3
 Pillow>=10.2,<12

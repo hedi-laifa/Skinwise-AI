@@ -13,7 +13,7 @@ import onnxruntime as ort
 import pandas as pd
 from PIL import Image
 
-from backend.app.main import compute_softmax, preprocess_image
+from backend.app.inference import preprocess, softmax
 from backend.app.monitoring import compute_image_features
 
 
@@ -28,7 +28,7 @@ def predict_split(model_path: Path, data_dir: Path, split_csv: Path, transform=N
                 image = img.convert("RGB")
             if transform is not None:
                 image = transform(image)
-            probs = compute_softmax(session.run(None, {input_name: preprocess_image(image)})[0])
+            probs = softmax(session.run(None, {input_name: preprocess(image)})[0])
             rows.append({
                 **compute_image_features(image),
                 "confidence": float(probs.max()),

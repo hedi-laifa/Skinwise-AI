@@ -48,17 +48,17 @@ stages:
           cache: false
 
   evaluate:
-    cmd: python -m src.models.evaluate --onnx models/best_model.onnx --data-dir data/raw/acne_1024 --output eval_metrics.json
+    cmd: python -m src.models.evaluate --onnx models/best_model.onnx --data-dir data/raw/acne_1024 --output metrics/eval.json
     deps:
       - models/best_model.onnx
       - data/processed/test.csv
       - src/models/evaluate.py
     metrics:
-      - eval_metrics.json:
+      - metrics/eval.json:
           cache: false
 
   quantize:     # FP16 + INT8 versions of the model, compared on the test split (no retraining)
-    cmd: python -m src.models.quantize --onnx models/best_model.onnx --data-dir data/raw/acne_1024
+    cmd: python -m src.models.quantize --onnx models/best_model.onnx --data-dir data/raw/acne_1024 --output metrics/quantization.json
     deps:
       - models/best_model.onnx
       - data/processed/train.csv
@@ -69,7 +69,7 @@ stages:
       - models/best_model_fp16.onnx
       - models/best_model_int8.onnx
     metrics:
-      - quantization_metrics.json:
+      - metrics/quantization.json:
           cache: false
 
   train_baseline:   # ResNet-18 baseline, SAME settings as the EfficientNet-B0 run (only the architecture changes)
@@ -86,13 +86,13 @@ stages:
       - models/baseline_resnet18.onnx
 
   evaluate_baseline:
-    cmd: python -m src.models.evaluate --onnx models/baseline_resnet18.onnx --data-dir data/raw/acne_1024 --output eval_metrics_baseline.json
+    cmd: python -m src.models.evaluate --onnx models/baseline_resnet18.onnx --data-dir data/raw/acne_1024 --output metrics/baseline.json
     deps:
       - models/baseline_resnet18.onnx
       - data/processed/test.csv
       - src/models/evaluate.py
     metrics:
-      - eval_metrics_baseline.json:
+      - metrics/baseline.json:
           cache: false
 
   build_reference:   # reference sample for drift detection (validation split, served model)
@@ -106,7 +106,7 @@ stages:
           cache: false
 
   cross_validate:    # 5-fold cross-validation on train + val (long: use a GPU)
-    cmd: python -m src.models.cross_validate --folds ${cv.folds} --epochs ${cv.epochs} --batch-size ${train.batch_size} --lr ${train.learning_rate} --weight-decay ${train.weight_decay} --seed ${train.seed}
+    cmd: python -m src.models.cross_validate --output metrics/cv.json --folds ${cv.folds} --epochs ${cv.epochs} --batch-size ${train.batch_size} --lr ${train.learning_rate} --weight-decay ${train.weight_decay} --seed ${train.seed}
     deps:
       - data/raw/acne_1024
       - src/data/dataset.py
@@ -120,5 +120,5 @@ stages:
       - train.weight_decay
       - train.seed
     metrics:
-      - cv_metrics.json:
+      - metrics/cv.json:
           cache: false

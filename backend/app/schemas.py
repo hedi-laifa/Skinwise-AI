@@ -46,6 +46,15 @@ class HealthResponse(BaseModel):
     )
 
 
+class ModelMetrics(BaseModel):
+    """Scores of the loaded model on photos never used for training."""
+
+    split: str = Field(..., description="Photos used to compute the scores.")
+    n_samples: int = Field(..., ge=1)
+    accuracy: float = Field(..., ge=0, le=1)
+    macro_f1: float = Field(..., ge=0, le=1)
+
+
 class ModelMetadataResponse(BaseModel):
     """Response schema for GET /model/metadata."""
 
@@ -53,7 +62,10 @@ class ModelMetadataResponse(BaseModel):
         protected_namespaces=(),
         json_schema_extra={
             "example": {
+                "name": "SkinWise-EfficientNetB0-ACNE04",
+                "version": "490e5dece2cf",
                 "architecture": "EfficientNet-B0",
+                "metrics": {"split": "test", "n_samples": 209, "accuracy": 0.7703, "macro_f1": 0.7292},
                 "num_classes": 4,
                 "classes": [
                     "Mild (Level 0)",
@@ -62,14 +74,13 @@ class ModelMetadataResponse(BaseModel):
                     "Very Severe (Level 3)",
                 ],
                 "input_shape": [1, 3, 224, 224],
-                "normalization": {
-                    "mean": [0.485, 0.456, 0.406],
-                    "std": [0.229, 0.224, 0.225],
-                },
             }
         },
     )
 
+    name: str = Field(..., description="Name of the model in the MLflow Model Registry.")
+    version: Optional[str] = Field(default=None, description="Same value as model_version in /health.")
+    metrics: Optional[ModelMetrics] = Field(default=None, description="Scores of the loaded model.")
     architecture: str = Field(
         default="EfficientNet-B0",
         description="Backbone neural network architecture name.",

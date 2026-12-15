@@ -144,7 +144,7 @@ def main() -> None:
     parser.add_argument("--onnx", type=Path, default=Path("models/best_model.onnx"))
     parser.add_argument("--data-dir", type=Path, default=Path("data/raw/acne_1024"))
     parser.add_argument("--train-csv", type=Path, default=Path("data/processed/train.csv"))
-    parser.add_argument("--output", type=Path, default=Path("quantization_metrics.json"))
+    parser.add_argument("--output", type=Path, default=Path("metrics/quantization.json"))
     # Percentile calibration keeps a histogram of every activation: 48 images fit in ~3 GB of RAM
     parser.add_argument("--n-calibration", type=int, default=48)
     parser.add_argument("--seed", type=int, default=42)

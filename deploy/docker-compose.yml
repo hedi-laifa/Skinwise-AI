@@ -1,4 +1,4 @@
-# Staging and prod: images from the registry, never built here. Use scripts/deploy.sh.
+# Staging and prod: images from the registry, never built here. Started by deploy/deploy.sh.
 
 services:
   backend:
@@ -9,15 +9,13 @@ services:
       - APP_ENV=${APP_ENV:?}
       - MONITORING_LOG_DIR=/app/monitoring/logs
     volumes:
-      - ./monitoring/logs/${APP_ENV:?}:/app/monitoring/logs
+      - ../monitoring/logs/${APP_ENV:?}:/app/monitoring/logs
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 10s
       timeout: 5s
       retries: 5
       start_period: 10s
-    networks:
-      - skinwise-net
     restart: unless-stopped
 
   frontend:
@@ -27,10 +25,15 @@ services:
     depends_on:
       backend:
         condition: service_healthy
-    networks:
-      - skinwise-net
     restart: unless-stopped
 
-networks:
-  skinwise-net:
-    driver: bridge
+  prometheus:
+    extends: {file: ../docker-compose.yml, service: prometheus}
+    profiles: !reset []
+
+  grafana:
+    extends: {file: ../docker-compose.yml, service: grafana}
+    profiles: !reset []
+
+volumes:
+  prometheus-data:

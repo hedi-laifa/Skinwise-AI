@@ -117,7 +117,7 @@ def compute_metrics(y_true: List[int], y_pred: List[int], num_classes: int = 4) 
     }
 
 
-def evaluate(onnx_path: str, data_dir: str, output: str = "eval_metrics.json", seed: int = 42) -> dict:
+def evaluate(onnx_path: str, data_dir: str, output: str = "metrics/eval.json", seed: int = 42) -> dict:
     import onnxruntime as ort
 
     logger.info("Loading ONNX model from '%s'.", onnx_path)
@@ -168,7 +168,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Evaluate SkinWise ONNX model on ACNE04 test split.")
     parser.add_argument("--onnx", default="backend/app/best_model.onnx", help="Path to ONNX model")
     parser.add_argument("--data-dir", default="data/raw/acne_1024", help="Path to ACNE04 dataset root")
-    parser.add_argument("--output", default="eval_metrics.json", help="Output JSON file for metrics")
+    parser.add_argument("--output", default="metrics/eval.json", help="Output JSON file for metrics")
     parser.add_argument("--seed", type=int, default=42, help="Random seed for split (must match training)")
     args = parser.parse_args()
     evaluate(onnx_path=args.onnx, data_dir=args.data_dir, output=args.output, seed=args.seed)

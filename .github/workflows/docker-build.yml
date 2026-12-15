@@ -5,16 +5,16 @@ on:
     branches: ["main", "master"]
     paths:
       - "backend/**"
-      - "src/**"
       - "frontend/**"
+      - "metrics/eval.json"
       - "docker-compose.yml"
       - ".github/workflows/docker-build.yml"
   pull_request:
     branches: ["main", "master"]
     paths:
       - "backend/**"
-      - "src/**"
       - "frontend/**"
+      - "metrics/eval.json"
       - "docker-compose.yml"
       - ".github/workflows/docker-build.yml"
 

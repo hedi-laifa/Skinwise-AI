@@ -1,7 +1,7 @@
 """Send the test photos to the running API with their true grade, then update the drift results.
 
-    python scripts/demo_traffic.py normal     # everything is fine
-    python scripts/demo_traffic.py blurred    # triggers the alerts
+    python -m src.monitoring.demo_traffic normal     # everything is fine
+    python -m src.monitoring.demo_traffic blurred    # triggers the alerts
 
 This is simulated traffic for the demo. START_SKINWISE.bat runs it inside the Prefect container.
 """
@@ -17,8 +17,7 @@ import sys
 import httpx
 from PIL import Image, ImageFilter
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from src.monitoring.drift import run_monitoring  # noqa: E402
+from src.monitoring.drift import run_monitoring
 
 DATASET = Path("data/raw/acne_1024")
 SPLIT = Path("data/processed/test.csv")

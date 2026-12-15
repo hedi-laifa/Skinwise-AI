@@ -1,9 +1,12 @@
-"""ONNX Runtime wrapper class for SkinWise EfficientNet-B0 acne severity classifier."""
+"""ONNX Runtime wrapper around the SkinWise EfficientNet-B0 acne severity classifier."""
 
+import hashlib
 import io
+import json
 import logging
-import time
+import os
 from pathlib import Path
+import time
 from typing import Dict, List, Optional
 
 import numpy as np
@@ -23,89 +26,104 @@ INPUT_SIZE: tuple[int, int] = (224, 224)
 IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 
+DEFAULT_MODEL_PATH = Path("backend/app/best_model.onnx")   # the model inside the Docker image
+DEFAULT_METRICS_PATH = Path("metrics/eval.json")           # its scores on the test split
+
+
+def preprocess(image: Image.Image) -> np.ndarray:
+    """Resize to 224x224 and normalize with the ImageNet statistics. Returns a (1, 3, 224, 224) tensor."""
+    resized = image.convert("RGB").resize(INPUT_SIZE, Image.Resampling.BILINEAR)
+    normalized = (np.asarray(resized, dtype=np.float32) / 255.0 - IMAGENET_MEAN) / IMAGENET_STD
+    return np.ascontiguousarray(np.transpose(normalized, (2, 0, 1))[np.newaxis], dtype=np.float32)
+
+
+def softmax(logits: np.ndarray) -> np.ndarray:
+    """Numerically stable softmax of the logits of one image."""
+    flat = np.asarray(logits, dtype=np.float64).reshape(-1)
+    exp = np.exp(flat - flat.max())
+    return exp / exp.sum()
+
 
 class AcneClassifier:
-    """ONNX Runtime inference wrapper for the EfficientNet-B0 ACNE04 classifier.
+    """Loads the ONNX model, reloads it when the file changes, and runs the predictions.
 
-    Usage:
-        classifier = AcneClassifier("backend/app/best_model.onnx")
-        result = classifier.predict(pil_image)
+    The model is read from ONNX_MODEL_PATH (the one promoted by the retraining flow) when that file
+    exists, and from the Docker image otherwise.
     """
 
-    def __init__(self, model_path: str | Path) -> None:
-        self.model_path = Path(model_path)
-        self._session: Optional[ort.InferenceSession] = None
-        self._input_name: Optional[str] = None
-        self._load()
-
-    def _load(self) -> None:
-        if not self.model_path.is_file():
-            logger.warning("ONNX model not found at '%s'.", self.model_path)
-            return
-        try:
-            self._session = ort.InferenceSession(
-                str(self.model_path),
-                providers=["CPUExecutionProvider"],
-            )
-            self._input_name = self._session.get_inputs()[0].name
-            logger.info("AcneClassifier loaded from '%s'.", self.model_path)
-        except Exception as exc:
-            logger.error("Failed to load ONNX model: %s", exc)
-            self._session = None
+    def __init__(self, default_path: Path | str = DEFAULT_MODEL_PATH) -> None:
+        self.default_path = Path(default_path)
+        self.path = self.default_path
+        self.session: Optional[ort.InferenceSession] = None
+        self.weights: Optional[np.ndarray] = None
+        self.version: Optional[str] = None
+        self.metrics: Optional[dict] = None
+        self._loaded_file: Optional[tuple[str, int]] = None
 
     @property
     def is_loaded(self) -> bool:
-        return self._session is not None
+        return self.session is not None
 
-    def preprocess(self, image: Image.Image) -> np.ndarray:
-        """Resize to 224×224, normalize with ImageNet stats, return NCHW float32."""
-        resized = image.resize(INPUT_SIZE, Image.Resampling.BILINEAR)
-        arr = np.asarray(resized.convert("RGB"), dtype=np.float32) / 255.0
-        normalized = (arr - IMAGENET_MEAN) / IMAGENET_STD
-        return np.ascontiguousarray(
-            np.expand_dims(np.transpose(normalized, (2, 0, 1)), axis=0),
-            dtype=np.float32,
-        )
+    def refresh(self) -> None:
+        """Load the model when it appears, and again when a promotion or a rollback replaces it."""
+        promoted = os.getenv("ONNX_MODEL_PATH")
+        path = Path(promoted) if promoted and Path(promoted).is_file() else self.default_path
+        if not path.is_file():
+            return
+        current_file = (str(path), path.stat().st_mtime_ns)
+        if current_file == self._loaded_file:
+            return
+        self._loaded_file = current_file   # a broken file is tried only once
+        try:
+            session = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+            weights = load_classifier_weights(path)
+        except Exception:
+            logger.exception("Could not load '%s': the current model is kept.", path)
+            return
+        self.session, self.weights, self.path = session, weights, path
+        self.version = hashlib.sha256(path.read_bytes()).hexdigest()[:12]
+        self.metrics = self._read_metrics(path)
+        logger.info("Model %s loaded from '%s'.", self.version, path)
 
-    def _softmax(self, logits: np.ndarray) -> np.ndarray:
-        flat = logits.reshape(-1).astype(np.float64)
-        exp = np.exp(flat - np.max(flat))
-        return (exp / exp.sum()).astype(np.float64)
+    def _read_metrics(self, path: Path) -> Optional[dict]:
+        """Scores of the model: next to a promoted model, or in metrics/eval.json."""
+        try:
+            if path == self.default_path:
+                scores = json.loads(DEFAULT_METRICS_PATH.read_text(encoding="utf-8"))
+            else:
+                scores = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))["metrics"]
+            return {"split": "test", **{key: scores[key] for key in ("n_samples", "accuracy", "macro_f1")}}
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
+    def _run(self, image: Image.Image) -> List[np.ndarray]:
+        if self.session is None:
+            raise RuntimeError("No ONNX model is loaded.")
+        return self.session.run(None, {self.session.get_inputs()[0].name: preprocess(image)})
 
     def predict(self, image: Image.Image) -> Dict:
-        """Run inference on a PIL Image and return structured prediction dict.
-
-        Returns:
-            dict with keys: predicted_class, predicted_class_index, confidence,
-            latency_ms, probabilities.
-
-        Raises:
-            RuntimeError: if the model session is not loaded.
-        """
-        if not self.is_loaded:
-            raise RuntimeError(
-                f"ONNX model is not loaded. Expected file at '{self.model_path}'."
-            )
-
-        tensor = self.preprocess(image)
-
-        t0 = time.perf_counter()
-        outputs = self._session.run(None, {self._input_name: tensor})
-        latency_ms = (time.perf_counter() - t0) * 1000.0
-
-        probs = self._softmax(np.asarray(outputs[0]))
-        pred_idx = int(np.argmax(probs))
-
+        """Return the predicted grade, the four probabilities and the inference time."""
+        start = time.perf_counter()
+        logits = self._run(image)[0]
+        latency_ms = (time.perf_counter() - start) * 1000.0
+        probs = softmax(logits)
+        index = int(np.argmax(probs))
         return {
-            "predicted_class": CLASS_NAMES[pred_idx],
-            "predicted_class_index": pred_idx,
-            "confidence": round(float(probs[pred_idx]), 6),
+            "predicted_class": CLASS_NAMES[index],
+            "predicted_class_index": index,
+            "confidence": round(float(probs[index]), 6),
             "latency_ms": round(latency_ms, 3),
-            "probabilities": {
-                name: round(float(p), 6)
-                for name, p in zip(CLASS_NAMES, probs)
-            },
+            "probabilities": {name: round(float(p), 6) for name, p in zip(CLASS_NAMES, probs)},
         }
+
+    def explain(self, image: Image.Image) -> tuple[bytes, str]:
+        """Return the Grad-CAM overlay (PNG bytes) and the class that it explains."""
+        outputs = self._run(image)
+        if len(outputs) < 2 or self.weights is None:
+            raise RuntimeError("The ONNX model has no 'features' output, so Grad-CAM cannot be computed.")
+        index = int(np.argmax(outputs[0]))
+        heatmap = compute_gradcam(outputs[1][0], self.weights[index])
+        return render_gradcam_png(image, heatmap), CLASS_NAMES[index]
 
 
 # ---------------------------------------------------------------------------

@@ -7,7 +7,8 @@ from PIL import Image
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.app.main import CLASS_NAMES, MODEL_ARCHITECTURE, app
+from backend.app.inference import CLASS_NAMES, AcneClassifier
+from backend.app.main import MODEL_ARCHITECTURE, app
 
 
 class _DummyOrtInput:
@@ -57,12 +58,22 @@ def _create_test_image_bytes(fmt: str = "PNG", size: tuple[int, int] = (256, 256
 
 
 @pytest.fixture()
-def client() -> TestClient:
+def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     """Provide a FastAPI TestClient with a deterministic ONNX session attached."""
-    app.state.ort_session = _MockOrtSession()
-    app.state.onnx_model_path = "backend/app/best_model.onnx"
-    app.state.classifier_weights = np.ones((4, N_FEATURE_CHANNELS), dtype=np.float32)
+    monkeypatch.delenv("ONNX_MODEL_PATH", raising=False)
+    classifier = AcneClassifier("does_not_exist.onnx")
+    classifier.session = _MockOrtSession()
+    classifier.weights = np.ones((4, N_FEATURE_CHANNELS), dtype=np.float32)
+    monkeypatch.setitem(app.state._state, "classifier", classifier)
     return TestClient(app)
+
+
+def test_predict_returns_503_without_model(client: TestClient) -> None:
+    """Without a model, /predict answers 503 and /health says degraded."""
+    app.state.classifier.session = None
+    files = {"file": ("photo.png", _create_test_image_bytes(), "image/png")}
+    assert client.post("/predict", files=files).status_code == 503
+    assert client.get("/health").json()["status"] == "degraded"
 
 
 def test_health_endpoint_returns_200(client: TestClient) -> None:
@@ -169,7 +180,7 @@ def test_predict_visualize_heatmap_follows_model_activations(client: TestClient)
 
 def test_predict_visualize_returns_503_without_feature_output(client: TestClient) -> None:
     """An ONNX model without the 'features' output must give a clear 503, never a fake heatmap."""
-    app.state.ort_session = _LogitsOnlySession()
+    app.state.classifier.session = _LogitsOnlySession()
     files = {"file": ("sample.png", io.BytesIO(_create_test_image_bytes()), "image/png")}
     response = client.post("/predict/visualize", files=files)
     assert response.status_code == 503

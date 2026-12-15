@@ -1,13 +1,22 @@
-# ==============================================================================
-# SkinWise AI - dev environment (images built from the local code)
-#   docker compose up --build
-#   with monitoring: docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up --build
-#   Frontend : http://localhost:5173   (nginx: React build + proxy /api -> backend)
-#   Backend  : http://localhost:8000   (Swagger docs: /docs, metrics: /metrics)
-# Staging and prod use docker-compose.deploy.yml.
-# ==============================================================================
+# SkinWise AI
+#   docker-compose up --build                          the application (frontend + backend)
+#   docker compose --profile mlops up -d --build       the application + monitoring, MLflow and Prefect
+#
+#   App      http://localhost:5173         Grafana     http://localhost:3000/d/skinwise
+#   API docs http://localhost:8000/docs    Prometheus  http://localhost:9090/alerts
+#   MLflow   http://localhost:5000         Prefect     http://localhost:4200
+name: skinwise
+
+# Training image, shared by Prefect and MLflow. The project folder is mounted in it.
+x-training: &training
+  build: ./src
+  image: skinwise-train:latest
+  working_dir: /app
+  profiles: [mlops]
+  restart: unless-stopped
 
 services:
+  # --------------------------------------------------------------- application
   backend:
     build:
       context: .
@@ -18,7 +27,6 @@ services:
     ports:
       - "8000:8000"
     environment:
-      - APP_ENV=dev
       # Model promoted by the retraining flow. Until there is one, the model of the image is used.
       - ONNX_MODEL_PATH=/app/models/serving/best_model.onnx
       - MONITORING_LOG_DIR=/app/monitoring/logs
@@ -31,14 +39,11 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
-    networks:
-      - skinwise-net
     restart: unless-stopped
 
   frontend:
     build:
       context: ./frontend
-      dockerfile: Dockerfile
       target: runtime
     image: skinwise-frontend:latest
     container_name: skinwise-frontend
@@ -47,15 +52,80 @@ services:
     depends_on:
       backend:
         condition: service_healthy
-    healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/"]
-      interval: 15s
-      timeout: 5s
-      retries: 3
-    networks:
-      - skinwise-net
     restart: unless-stopped
 
-networks:
-  skinwise-net:
-    driver: bridge
+  # ---------------------------------------------------------------- monitoring
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    profiles: [mlops]
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - ./monitoring/prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.3.1
+    profiles: [mlops]
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    environment:
+      # The dashboard opens without a login, read-only. Grafana is only reachable from this computer.
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/var/lib/grafana/dashboards/skinwise.json
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    restart: unless-stopped
+
+  # --------------------------------------------------- tracking + orchestration
+  mlflow:
+    <<: *training
+    command: mlflow ui --backend-store-uri sqlite:///mlruns.db --host 0.0.0.0 --port 5000
+    ports:
+      - "127.0.0.1:5000:5000"
+    volumes:
+      - .:/app
+
+  prefect-server:
+    image: prefecthq/prefect:3-latest
+    profiles: [mlops]
+    command: prefect server start --host 0.0.0.0
+    environment:
+      - PREFECT_UI_API_URL=http://localhost:4200/api
+    ports:
+      - "127.0.0.1:4200:4200"
+    volumes:
+      - prefect-data:/root/.prefect
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:4200/api/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  prefect-flows:
+    <<: *training
+    command: python -m flows.skinwise_flow
+    environment:
+      - PREFECT_API_URL=http://prefect-server:4200/api
+      - DVC_REMOTE=docker
+      - MONITORING_LOG_DIR=monitoring/logs
+      # Optional Slack/Discord webhook that receives the alerts
+      - ALERT_WEBHOOK_URL=${ALERT_WEBHOOK_URL:-}
+    volumes:
+      - .:/app
+      # Local DVC remote of the computer (C:/Users/<you>/dvc-remote by default)
+      - type: bind
+        source: ${DVC_REMOTE_DIR:-${USERPROFILE:-${HOME}}/dvc-remote}
+        target: /dvc-remote
+        bind:
+          create_host_path: true
+    depends_on:
+      prefect-server:
+        condition: service_healthy
+
+volumes:
+  prometheus-data:
+  prefect-data:

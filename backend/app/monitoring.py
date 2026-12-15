@@ -16,6 +16,7 @@ import numpy as np
 from PIL import Image
 from prometheus_client import Counter, Gauge, Histogram, REGISTRY
 from prometheus_client.core import GaugeMetricFamily
+from starlette.requests import Request
 
 logger = logging.getLogger("skinwise.monitoring")
 
@@ -100,19 +101,23 @@ def append_jsonl(filename: str, record: dict) -> None:
         logger.error("Could not write to %s: %s", filename, exc)
 
 
-def record_prediction(
-    prediction_id: str,
-    image: Image.Image,
-    class_index: int,
-    class_name: str,
-    confidence: float,
-    latency_ms: float,
-    model_version: Optional[str],
-) -> None:
+def record_request(request: Request, status_code: int, duration: float) -> None:
+    """Update the request metrics, and log the request if it failed."""
+    # Use the route template, not the raw URL, so unknown paths cannot create new label values
+    route = getattr(request.scope.get("route"), "path", "unmatched")
+    HTTP_REQUESTS.labels(request.method, route, str(status_code)).inc()
+    HTTP_LATENCY.labels(route).observe(duration)
+    if status_code >= 400:
+        fields = {"method": request.method, "route": route, "status": status_code,
+                  "duration_ms": round(duration * 1000, 2)}
+        logger.warning("Request failed", extra={"fields": fields})
+
+
+def record_prediction(prediction_id: str, image: Image.Image, result: dict, model_version: Optional[str]) -> None:
     """Log one prediction and update the Prometheus metrics."""
-    PREDICTIONS.labels(predicted_class=class_name).inc()
-    CONFIDENCE.observe(confidence)
-    INFERENCE_LATENCY.observe(latency_ms / 1000.0)
+    PREDICTIONS.labels(predicted_class=result["predicted_class"]).inc()
+    CONFIDENCE.observe(result["confidence"])
+    INFERENCE_LATENCY.observe(result["latency_ms"] / 1000.0)
     append_jsonl(
         "predictions.jsonl",
         {
@@ -120,9 +125,9 @@ def record_prediction(
             "environment": os.getenv("APP_ENV", "dev"),
             "prediction_id": prediction_id,
             "model_version": model_version,
-            "predicted_class": class_index,
-            "confidence": confidence,
-            "latency_ms": latency_ms,
+            "predicted_class": result["predicted_class_index"],
+            "confidence": result["confidence"],
+            "latency_ms": result["latency_ms"],
             **compute_image_features(image),
         },
     )

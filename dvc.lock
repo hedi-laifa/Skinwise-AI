@@ -61,8 +61,8 @@ stages:
       size: 2554
     - path: src/models/train.py
       hash: md5
-      md5: f19dd4bc5877a69214cc98ece8696d71
-      size: 21523
+      md5: 2d886648004b5494b9493f98587b5ec7
+      size: 21519
     params:
       params.yaml:
         train.batch_size: 32
@@ -90,8 +90,8 @@ stages:
       size: 2554
     - path: src/models/train.py
       hash: md5
-      md5: f19dd4bc5877a69214cc98ece8696d71
-      size: 21523
+      md5: 2d886648004b5494b9493f98587b5ec7
+      size: 21519
     outs:
     - path: backend/app/best_model.onnx
       hash: md5
@@ -103,7 +103,7 @@ stages:
       size: 16041465
   evaluate:
     cmd: python -m src.models.evaluate --onnx models/best_model.onnx --data-dir 
-      data/raw/acne_1024 --output eval_metrics.json
+      data/raw/acne_1024 --output metrics/eval.json
     deps:
     - path: data/processed/test.csv
       hash: md5
@@ -115,16 +115,16 @@ stages:
       size: 16041465
     - path: src/models/evaluate.py
       hash: md5
-      md5: 4b727b968326644385fc3dc97a1c6dbb
+      md5: 034319a941e880b170b06ec60900f8ba
       size: 6947
     outs:
-    - path: eval_metrics.json
+    - path: metrics/eval.json
       hash: md5
       md5: 66060ad245fb1147f647a1de92b2e3ce
       size: 1083
   quantize:
     cmd: python -m src.models.quantize --onnx models/best_model.onnx --data-dir 
-      data/raw/acne_1024
+      data/raw/acne_1024 --output metrics/quantization.json
     deps:
     - path: data/processed/test.csv
       hash: md5
@@ -140,13 +140,17 @@ stages:
       size: 16041465
     - path: src/models/evaluate.py
       hash: md5
-      md5: 4b727b968326644385fc3dc97a1c6dbb
+      md5: 034319a941e880b170b06ec60900f8ba
       size: 6947
     - path: src/models/quantize.py
       hash: md5
-      md5: 749dc66e6347496a36bbe3aa69db2323
+      md5: ba5429e069d6e1b31556d6b4c72a6249
       size: 7132
     outs:
+    - path: metrics/quantization.json
+      hash: md5
+      md5: 0f91c25f5dd5f42960ffe765318167fc
+      size: 636
     - path: models/best_model_fp16.onnx
       hash: md5
       md5: e7f348b991d668e94d51d1c850a69cc3
@@ -155,10 +159,6 @@ stages:
       hash: md5
       md5: 0b0cdf94c2f7ab9b6b79d93647657e99
       size: 5200788
-    - path: quantization_metrics.json
-      hash: md5
-      md5: 0f91c25f5dd5f42960ffe765318167fc
-      size: 636
   train_baseline:
     cmd: python -m src.models.train_baseline --data-dir data/raw/acne_1024 
       --epochs 15 --batch-size 32 --no-color-augmentation --output-path 
@@ -200,7 +200,7 @@ stages:
       size: 44793035
   evaluate_baseline:
     cmd: python -m src.models.evaluate --onnx models/baseline_resnet18.onnx 
-      --data-dir data/raw/acne_1024 --output eval_metrics_baseline.json
+      --data-dir data/raw/acne_1024 --output metrics/baseline.json
     deps:
     - path: data/processed/test.csv
       hash: md5
@@ -212,10 +212,10 @@ stages:
       size: 44704772
     - path: src/models/evaluate.py
       hash: md5
-      md5: 4b727b968326644385fc3dc97a1c6dbb
+      md5: 034319a941e880b170b06ec60900f8ba
       size: 6947
     outs:
-    - path: eval_metrics_baseline.json
+    - path: metrics/baseline.json
       hash: md5
       md5: 89ca18828404c6b49d470c79b6853958
       size: 1026
@@ -233,8 +233,8 @@ stages:
       size: 16041465
     - path: src/monitoring/reference.py
       hash: md5
-      md5: 962aa704b92b1361beb1fc18cc6e9b37
-      size: 2299
+      md5: 5463a1cebaf51a2784f232fe010c4ddb
+      size: 2276
     outs:
     - path: monitoring/reference.csv
       hash: md5

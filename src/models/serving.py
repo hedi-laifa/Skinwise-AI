@@ -2,9 +2,9 @@
 
 The API reads `models/serving/best_model.onnx` and reloads it when the file changes.
 
-    python -m src.deployment.serving status
-    python -m src.deployment.serving promote      # serve models/best_model.onnx
-    python -m src.deployment.serving rollback     # serve the previous model again
+    python -m src.models.serving status
+    python -m src.models.serving promote      # serve models/best_model.onnx
+    python -m src.models.serving rollback     # serve the previous model again
 """
 
 import argparse
@@ -18,6 +18,7 @@ from typing import Optional
 
 SERVING_DIR = Path("models/serving")
 CANDIDATE = Path("models/best_model.onnx")
+METRICS_FILE = Path("metrics/eval.json")
 REGISTERED_MODEL = "SkinWise-EfficientNetB0-ACNE04"
 TRACKING_URI = "sqlite:///mlruns.db"
 
@@ -39,7 +40,10 @@ def current_info(serving_dir: Path = SERVING_DIR) -> Optional[dict]:
 
 
 def promote(
-    candidate: Path = CANDIDATE, serving_dir: Path = SERVING_DIR, registry_version: Optional[str] = None
+    candidate: Path = CANDIDATE,
+    serving_dir: Path = SERVING_DIR,
+    registry_version: Optional[str] = None,
+    metrics_file: Path = METRICS_FILE,
 ) -> dict:
     """Serve `candidate`. The model served until now is kept as the rollback target."""
     if not candidate.is_file():
@@ -56,9 +60,11 @@ def promote(
         "model_version": digest,
         "registry_version": registry_version,
         "deployed_at": datetime.now(timezone.utc).isoformat(),
+        "metrics": json.loads(metrics_file.read_text(encoding="utf-8")) if metrics_file.is_file() else None,
     }
-    _copy_atomic(candidate, current)
+    # The description goes first: the API reads it when it sees the new model
     _info_path(current).write_text(json.dumps(info, indent=2), encoding="utf-8")
+    _copy_atomic(candidate, current)
     return info
 
 
@@ -68,7 +74,7 @@ def rollback(serving_dir: Path = SERVING_DIR) -> Optional[dict]:
     if not previous.is_file():
         raise FileNotFoundError("There is no previous model to roll back to.")
     swap = serving_dir / "swap.tmp"
-    for a, b in ((current, previous), (_info_path(current), _info_path(previous))):
+    for a, b in ((_info_path(current), _info_path(previous)), (current, previous)):
         if a.is_file() and b.is_file():
             shutil.copyfile(a, swap)
             _copy_atomic(b, a)

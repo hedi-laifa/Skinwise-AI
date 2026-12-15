@@ -5,7 +5,7 @@ from PIL import Image
 import pytest
 import torch
 
-from backend.app.main import preprocess_image
+from backend.app.inference import preprocess
 from backend.app.monitoring import IMAGE_FEATURES, compute_image_features
 from src.data.transforms import get_train_transforms, get_transforms, get_val_test_transforms
 
@@ -34,7 +34,7 @@ def test_unknown_split_is_rejected() -> None:
 def test_api_preprocessing_matches_validation_preprocessing(image: Image.Image) -> None:
     """A difference here (training/serving skew) would silently lower the accuracy in production."""
     expected = get_val_test_transforms()(image).numpy()
-    np.testing.assert_allclose(preprocess_image(image)[0], expected, atol=1e-4)
+    np.testing.assert_allclose(preprocess(image)[0], expected, atol=1e-4)
 
 
 def test_image_features_react_to_the_image() -> None:

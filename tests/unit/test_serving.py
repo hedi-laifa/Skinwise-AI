@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from src.deployment.serving import current_info, promote, rollback
+from src.models.serving import current_info, promote, rollback
 
 
 def test_promote_then_rollback(tmp_path: Path) -> None:

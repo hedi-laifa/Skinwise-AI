@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deploy an image tag to staging or prod. If the smoke test fails, the previous tag is restored.
-#   scripts/deploy.sh staging sha-1a2b3c4
-#   scripts/deploy.sh prod --rollback        # go back to the tag deployed before the current one
+#   deploy/deploy.sh staging sha-1a2b3c4
+#   deploy/deploy.sh prod --rollback        # go back to the tag deployed before the current one
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -24,9 +24,9 @@ fi
 port="$(sed -n 's/^FRONTEND_PORT=//p' "$env_file" | tr -d '\r')"
 start() {
   IMAGE_TAG="$1" docker compose -p "skinwise-$env_name" --env-file "$env_file" \
-    -f docker-compose.deploy.yml -f docker-compose.monitoring.yml up -d --wait --wait-timeout 180
+    -f deploy/docker-compose.yml up -d --wait --wait-timeout 180
 }
-check() { "${PYTHON:-python3}" scripts/smoke_test.py "http://localhost:$port"; }
+check() { "${PYTHON:-python3}" deploy/smoke_test.py "http://localhost:$port"; }
 
 echo "Deploying $tag to $env_name (current: ${current:-none})"
 if start "$tag" && check; then

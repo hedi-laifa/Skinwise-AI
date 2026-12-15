@@ -525,7 +525,7 @@ def _register_in_staging(
     )
     new_version = mv.version
 
-    # Staging only: src.deployment.serving moves it to Production after the quality gate
+    # Staging only: src.models.serving moves it to Production after the quality gate
     client.transition_model_version_stage(
         name=registered_model_name,
         version=new_version,

@@ -17,6 +17,7 @@ import pytest
 import torch
 import yaml
 
+from backend.app.inference import AcneClassifier
 from backend.app.main import app
 from src.models.architecture import build_efficientnet_b0
 from src.models.train import export_model_to_onnx
@@ -46,7 +47,7 @@ def served(models: list, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     shutil.copyfile(models[0], model)
     monkeypatch.setenv("ONNX_MODEL_PATH", str(model))
     monkeypatch.setenv("MONITORING_LOG_DIR", str(tmp_path / "logs"))
-    app.state.ort_session = None
+    monkeypatch.setitem(app.state._state, "classifier", AcneClassifier())
     with TestClient(app) as client:
         yield client, model, tmp_path / "logs"
 
@@ -120,6 +121,6 @@ def test_new_model_is_loaded_without_restart_and_broken_one_is_ignored(served, m
 
 @pytest.mark.skipif(not TRAINED_MODEL.is_file(), reason="trained model not available (dvc pull)")
 def test_trained_model_meets_the_success_criteria() -> None:
-    metrics = json.loads(Path("eval_metrics.json").read_text())
+    metrics = json.loads(Path("metrics/eval.json").read_text())
     assert metrics["macro_f1"] >= CONFIG["success_criteria"]["min_test_macro_f1"]
     assert metrics["accuracy"] >= CONFIG["success_criteria"]["min_test_accuracy"]

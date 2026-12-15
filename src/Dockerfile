@@ -1,6 +1,6 @@
 # ==============================================================================
 # SkinWise AI - Training + orchestration image (PyTorch CPU, DVC, MLflow, Prefect)
-# The project folder is mounted at /app at runtime (see docker-compose.prefect.yml),
+# The project folder is mounted at /app at runtime (see docker-compose.yml),
 # so the image only contains the environment, not the code or the data.
 # ==============================================================================
 FROM python:3.11-slim

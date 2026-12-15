@@ -46,18 +46,20 @@ jobs:
           echo "tag=sha-${SHA::12}" >> "$GITHUB_OUTPUT"
           echo "registry=ghcr.io/${OWNER,,}" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Get the model from the DVC remote
+      # The weights are never in Git. The file comes from the GitHub release "model", and has to be
+      # the exact version recorded by DVC in dvc.lock.
+      - name: Get the model
+        env:
+          URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/model/best_model.onnx
         run: |
-          pip install "dvc[http]==3.67.1"
-          if ! dvc pull -r github models/best_model.onnx; then
-            echo "::error::The model of dvc.lock is not on the dvc-models branch. Run scripts/publish_model.py and push the branch."
+          if ! curl -fsSL "$URL" -o backend/app/best_model.onnx; then
+            echo "::error::The release 'model' has no best_model.onnx. See docs/deployment.md, step 2."
             exit 1
           fi
-          cp models/best_model.onnx backend/app/best_model.onnx
+          if ! grep -q "$(md5sum backend/app/best_model.onnx | cut -d' ' -f1)" dvc.lock; then
+            echo "::error::The model of the release is not the one in dvc.lock. Upload models/best_model.onnx again."
+            exit 1
+          fi
 
       - uses: docker/setup-buildx-action@v3
 
@@ -116,7 +118,7 @@ jobs:
         env:
           REGISTRY: ${{ needs.build.outputs.registry }}
           TAG: ${{ needs.build.outputs.tag }}
-        run: bash scripts/deploy.sh staging "$TAG"
+        run: bash deploy/deploy.sh staging "$TAG"
 
   prod:
     name: Deploy to prod
@@ -143,7 +145,7 @@ jobs:
         env:
           REGISTRY: ${{ needs.build.outputs.registry }}
           TAG: ${{ needs.build.outputs.tag }}
-        run: bash scripts/deploy.sh prod "$TAG"
+        run: bash deploy/deploy.sh prod "$TAG"
 
   rollback:
     name: Roll prod back
@@ -165,4 +167,4 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - run: bash scripts/deploy.sh prod --rollback
+      - run: bash deploy/deploy.sh prod --rollback

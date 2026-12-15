@@ -81,5 +81,5 @@ _to_delete/
 /monitoring/logs/**
 !/monitoring/logs/.gitkeep
 
-# State written by scripts/deploy.sh
+# State written by deploy/deploy.sh
 /deploy/.state/

@@ -29,7 +29,7 @@ jobs:
 
       - name: Run code linting with flake8
         run: |
-          flake8 backend src flows scripts tests --max-line-length=120 --extend-ignore=E203,W503
+          flake8 .
 
       - name: Execute pytest suite (API endpoints + inference functions)
         env:
@@ -50,12 +50,12 @@ jobs:
         with:
           python-version: "3.11"
           cache: "pip"
-          cache-dependency-path: docker/train/requirements.txt
+          cache-dependency-path: src/requirements.txt
 
       - name: Install the training environment
         run: |
           pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-          pip install -r docker/train/requirements.txt pytest httpx
+          pip install -r src/requirements.txt pytest httpx
 
       - name: Unit tests (data, features, model, monitoring, serving)
         run: pytest tests/unit -v
@@ -76,11 +76,10 @@ jobs:
 
       - name: Validate the Compose files
         run: |
-          docker compose -f docker-compose.yml -f docker-compose.monitoring.yml config -q
-          docker compose -f docker-compose.prefect.yml config -q
+          docker compose --profile mlops config -q
           for env in staging prod; do
             IMAGE_TAG=test docker compose --env-file "deploy/$env.env" \
-              -f docker-compose.deploy.yml -f docker-compose.monitoring.yml config -q
+              -f deploy/docker-compose.yml config -q
           done
 
       - name: Validate the Prometheus configuration and alert rules

@@ -1,6 +1,6 @@
 """Check a running deployment through its public address (standard library only).
 
-    python scripts/smoke_test.py http://localhost:5173
+    python deploy/smoke_test.py http://localhost:5173
 """
 
 import json

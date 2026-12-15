@@ -10,11 +10,12 @@ from PIL import Image
 
 from backend.app.inference import (
     INPUT_SIZE,
-    AcneClassifier,
     apply_jet_colormap,
     compute_gradcam,
     load_classifier_weights,
+    preprocess,
     render_gradcam_png,
+    softmax,
 )
 
 
@@ -36,8 +37,7 @@ def _tiny_onnx_classifier(path: Path, weights: np.ndarray) -> None:
 
 def test_preprocess_returns_normalized_nchw_tensor() -> None:
     """Preprocessing must give a float32 (1, 3, 224, 224) tensor, as the model expects."""
-    classifier = AcneClassifier("does_not_exist.onnx")  # preprocessing works without a model
-    tensor = classifier.preprocess(Image.new("RGB", (640, 480), color=(124, 116, 104)))
+    tensor = preprocess(Image.new("RGB", (640, 480), color=(124, 116, 104)))
     assert tensor.shape == (1, 3, 224, 224)
     assert tensor.dtype == np.float32
     assert np.abs(tensor).max() < 0.1  # ~ImageNet mean colour -> values close to 0
@@ -45,7 +45,7 @@ def test_preprocess_returns_normalized_nchw_tensor() -> None:
 
 def test_softmax_is_a_probability_distribution() -> None:
     """Softmax output must be positive, sum to 1 and keep the order of the logits."""
-    probs = AcneClassifier("does_not_exist.onnx")._softmax(np.array([[0.2, 1.8, -0.4, -1.1]]))
+    probs = softmax(np.array([[0.2, 1.8, -0.4, -1.1]]))
     assert np.all(probs > 0)
     assert abs(probs.sum() - 1.0) < 1e-9
     assert int(np.argmax(probs)) == 1

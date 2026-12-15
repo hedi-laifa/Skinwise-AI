@@ -104,5 +104,5 @@ if __name__ == "__main__":
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--no-pretrained", action="store_true", help="Random weights (offline smoke test).")
     parser.add_argument("--tracking-uri", default="sqlite:///mlruns.db")
-    parser.add_argument("--output", type=Path, default=Path("cv_metrics.json"))
+    parser.add_argument("--output", type=Path, default=Path("metrics/cv.json"))
     print(json.dumps(cross_validate(parser.parse_args()), indent=2))
