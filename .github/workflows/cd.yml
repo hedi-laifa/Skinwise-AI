@@ -50,24 +50,13 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Get the model from the shared DVC remote
-        env:
-          DVC_REMOTE_URL: ${{ vars.DVC_REMOTE_URL }}
-          DVC_USER: ${{ secrets.DVC_USER }}
-          DVC_PASSWORD: ${{ secrets.DVC_PASSWORD }}
+      - name: Get the model from the DVC remote
         run: |
-          if [ -z "$DVC_REMOTE_URL" ]; then
-            echo "::error::DVC_REMOTE_URL is not set, so the model cannot be downloaded. See docs/deployment.md, step 2."
+          pip install "dvc[http]==3.67.1"
+          if ! dvc pull -r github models/best_model.onnx; then
+            echo "::error::The model of dvc.lock is not on the dvc-models branch. Run scripts/publish_model.py and push the branch."
             exit 1
           fi
-          pip install "dvc==3.67.1"
-          dvc remote add --local ci "$DVC_REMOTE_URL"
-          if [ -n "$DVC_PASSWORD" ]; then
-            dvc remote modify --local ci auth basic
-            dvc remote modify --local ci user "$DVC_USER"
-            dvc remote modify --local ci password "$DVC_PASSWORD"
-          fi
-          dvc pull -r ci models/best_model.onnx
           cp models/best_model.onnx backend/app/best_model.onnx
 
       - uses: docker/setup-buildx-action@v3

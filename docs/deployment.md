@@ -24,30 +24,24 @@ Check the result: `python scripts/smoke_test.py http://localhost:5173`
 
 If the local DVC remote is not in `C:\Users\<you>\dvc-remote`, set `DVC_REMOTE_DIR` before starting Prefect.
 
-## 2. Share the data and the model (once)
+## 2. Put the model online
 
-The default DVC remote is a folder on one computer. GitHub Actions and other people need one online.
-With DagsHub (free):
+The data and all the models are in the default DVC remote, a folder on one computer. GitHub Actions only needs
+the served model, which is also stored on the `dvc-models` branch of this repository:
 
-1. Sign in on https://dagshub.com with GitHub and connect the `Skinwise-AI` repository.
-2. On your computer, with a token from your DagsHub settings:
+```bash
+python scripts/publish_model.py
+git push origin dvc-models
+```
 
-   ```bash
-   dvc remote add shared https://dagshub.com/<user>/Skinwise-AI.dvc
-   dvc remote modify --local shared auth basic
-   dvc remote modify --local shared user <user>
-   dvc remote modify --local shared password <token>
-   dvc push -r shared
-   git add .dvc/config && git commit -m "chore: add shared DVC remote"
-   ```
+Anyone can then get it, without an account, as long as the repository is public:
 
-   `--local` keeps the token out of Git.
-3. On GitHub, in Settings > Secrets and variables > Actions, add the variable `DVC_REMOTE_URL` (the address
-   above) and the secrets `DVC_USER` and `DVC_PASSWORD`.
+```bash
+dvc pull -r github models/best_model.onnx
+```
 
-Other people then get everything with `dvc pull -r shared`.
-
-Check the licence of ACNE04 before you make the photos public. A private DagsHub repository also works.
+The photos are not on this branch. To train on another computer, download ACNE04 from its authors, or copy the
+DVC remote folder. Any online DVC remote (S3, GCS) can be added with `dvc remote add`.
 
 ## 3. Prepare the environments on GitHub (once)
 
@@ -97,9 +91,9 @@ The GitHub rollback needs a self-hosted runner: a temporary machine does not rem
 3. If the model is accepted, publish it:
 
    ```bash
-   dvc push -r shared
+   python scripts/publish_model.py
    git add dvc.lock data/raw/acne_1024.dvc eval_metrics.json monitoring/reference.csv
-   git commit -m "model: retrained with new photos" && git push
+   git commit -m "model: retrained with new photos" && git push origin HEAD dvc-models
    ```
 
 Training on a CPU is slow. Retraining is also started by the monitoring flow, at most once every 7 days
@@ -109,7 +103,7 @@ Training on a CPU is slow. Retraining is also started by the monitoring flow, at
 
 | Symptom | Cause |
 |---|---|
-| `/predict` returns 503 | No model: run `dvc pull`, then build again |
-| CD fails with "DVC_REMOTE_URL is not set" | Step 2 is not done |
+| `/predict` returns 503 | No model: run `dvc pull -r github models/best_model.onnx`, copy the file to `backend/app/`, then build again |
+| CD fails with "The model of dvc.lock is not on the dvc-models branch" | Step 2 is not done for this model |
 | Grafana tiles show "No data yet" | The monitoring flow has not run, or there are fewer than 50 predictions |
 | `dvc pull failed` in Prefect | `DVC_REMOTE_DIR` does not point to the DVC remote folder |

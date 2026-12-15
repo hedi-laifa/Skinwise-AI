@@ -60,7 +60,7 @@ Then open:
 
 On Windows, `start_mlops.bat` starts this and Prefect together.
 
-The model file `backend/app/best_model.onnx` is not stored in Git. Get it with `dvc pull`, or rebuild it with the training steps below. Without it the API still starts, but `/health` says `degraded` and `/predict` returns 503.
+The model file `backend/app/best_model.onnx` is not stored in Git. Get it with `dvc pull -r github models/best_model.onnx` and copy it to `backend/app/`, or rebuild it with the training steps below. Without it the API still starts, but `/health` says `degraded` and `/predict` returns 503.
 
 To run without Docker (with hot reload):
 

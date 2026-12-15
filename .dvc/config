@@ -5,3 +5,6 @@
 # Same folder, as seen from the Prefect container (docker-compose.prefect.yml mounts it)
 ['remote "docker"']
     url = /dvc-remote/skinwise
+# Served models, on the dvc-models branch (read-only over HTTPS, see scripts/publish_model.py)
+['remote "github"']
+    url = https://raw.githubusercontent.com/hedi-laifa/Skinwise-AI/dvc-models
