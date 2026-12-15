@@ -30,6 +30,7 @@ mlruns/
 mlartifacts/
 mlruns.db
 mlruns_kaggle.db
+mlruns_backup.db
 .dvc/tmp/
 .dvc/cache/
 
@@ -82,3 +83,10 @@ stop_skinwise.bat
 start_demo.bat
 stop_demo.bat
 open_mlflow.bat
+
+# Production logs and monitoring results
+/monitoring/logs/**
+!/monitoring/logs/.gitkeep
+
+# State written by scripts/deploy.sh
+/deploy/.state/
