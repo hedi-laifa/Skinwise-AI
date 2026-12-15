@@ -9,16 +9,16 @@ docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d --bu
 docker compose -f docker-compose.prefect.yml up -d --build
 ```
 
-On Windows, `start_mlops.bat` does both and opens the pages.
+On Windows, `START_SKINWISE.bat` does both, opens the pages, and has a menu to send demo photos and to stop everything.
 
 | Page | Address |
 |---|---|
 | App | http://localhost:5173 |
 | API docs (Swagger) | http://localhost:8000/docs |
-| Grafana (admin / admin) | http://localhost:3000 |
+| Grafana (no login needed to read, admin / admin to edit) | http://localhost:3000/d/skinwise |
 | Prometheus alerts | http://localhost:9090/alerts |
 | Prefect | http://localhost:4200 |
-| MLflow | http://localhost:5000, after `mlflow ui --backend-store-uri sqlite:///mlruns.db --port 5000` |
+| MLflow | http://localhost:5000 |
 
 Check the result: `python scripts/smoke_test.py http://localhost:5173`
 

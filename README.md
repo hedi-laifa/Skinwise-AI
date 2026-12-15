@@ -56,9 +56,9 @@ Then open:
 
 - the app: http://localhost:5173
 - the API docs: http://localhost:8000/docs
-- Grafana: http://localhost:3000 (admin / admin)
+- Grafana: http://localhost:3000/d/skinwise (no login needed to read)
 
-On Windows, `start_mlops.bat` starts this and Prefect together.
+On Windows, double-click `START_SKINWISE.bat`: it starts this, MLflow and Prefect, opens every page, and has a menu to send demo photos and to stop everything.
 
 The model file `backend/app/best_model.onnx` is not stored in Git. Get it with `dvc pull -r github models/best_model.onnx` and copy it to `backend/app/`, or rebuild it with the training steps below. Without it the API still starts, but `/health` says `degraded` and `/predict` returns 503.
 
@@ -120,9 +120,9 @@ A failed flow writes to `monitoring/logs/alerts.jsonl`, and to a Slack or Discor
 Prefect runs in Docker (`docker-compose.prefect.yml`): `prefect-server` serves the UI and API, and `prefect-flows` serves the three scheduled deployments. It uses the training image `docker/train/Dockerfile` (PyTorch CPU, DVC, MLflow, Prefect), with the project folder mounted at `/app`.
 
 ```bash
-docker compose -f docker-compose.prefect.yml up -d --build   # or double-click start_prefect.bat
+docker compose -f docker-compose.prefect.yml up -d --build
 # Prefect UI: http://127.0.0.1:4200
-docker compose -f docker-compose.prefect.yml down            # or stop_prefect.bat
+docker compose -f docker-compose.prefect.yml down
 ```
 
 To retrain on demand, open Deployments, choose `weekly-retrain`, click Run, then Custom run, and set `force` to true. For a quick demo, set `epochs: 1` in `params.yaml` first (and put it back to 15 afterwards).

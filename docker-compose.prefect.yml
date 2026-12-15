@@ -2,6 +2,7 @@
 # SkinWise AI - Orchestration stack (Prefect)
 # Launch with: docker compose -f docker-compose.prefect.yml up -d --build
 #   Prefect UI : http://127.0.0.1:4200
+#   MLflow UI  : http://127.0.0.1:5000
 # prefect-flows serves the scheduled deployments (daily ingest, monitoring every 6 h, weekly retrain)
 # defined in flows/skinwise_flow.py, using the training image.
 # ==============================================================================
@@ -45,6 +46,19 @@ services:
     depends_on:
       - prefect-server
     restart: on-failure
+
+  mlflow:
+    image: skinwise-train:latest
+    container_name: skinwise-mlflow
+    command: mlflow ui --backend-store-uri sqlite:///mlruns.db --host 0.0.0.0 --port 5000
+    working_dir: /app
+    ports:
+      - "127.0.0.1:5000:5000"
+    volumes:
+      - .:/app
+    depends_on:
+      - prefect-flows      # its build creates the image
+    restart: unless-stopped
 
 volumes:
   prefect-data:
