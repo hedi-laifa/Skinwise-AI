@@ -1,0 +1,179 @@
+name: SkinWise AI - CD
+
+# Runs after the CI has passed on main: build -> registry -> staging -> prod.
+# Can also be started by hand, to deploy again or to roll prod back.
+on:
+  workflow_run:
+    workflows: ["SkinWise AI - CI"]
+    types: [completed]
+    branches: ["main"]
+  workflow_dispatch:
+    inputs:
+      rollback_prod:
+        description: "Roll prod back to the previous version (no build)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: cd
+  cancel-in-progress: false
+
+env:
+  SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+jobs:
+  build:
+    name: Build and push the images
+    if: >-
+      (github.event_name == 'workflow_dispatch' && !inputs.rollback_prod) ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      registry: ${{ steps.meta.outputs.registry }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+
+      - id: meta
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          echo "tag=sha-${SHA::12}" >> "$GITHUB_OUTPUT"
+          echo "registry=ghcr.io/${OWNER,,}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Get the model from the shared DVC remote
+        env:
+          DVC_REMOTE_URL: ${{ vars.DVC_REMOTE_URL }}
+          DVC_USER: ${{ secrets.DVC_USER }}
+          DVC_PASSWORD: ${{ secrets.DVC_PASSWORD }}
+        run: |
+          if [ -z "$DVC_REMOTE_URL" ]; then
+            echo "::error::DVC_REMOTE_URL is not set, so the model cannot be downloaded. See docs/deployment.md, step 2."
+            exit 1
+          fi
+          pip install "dvc==3.67.1"
+          dvc remote add --local ci "$DVC_REMOTE_URL"
+          if [ -n "$DVC_PASSWORD" ]; then
+            dvc remote modify --local ci auth basic
+            dvc remote modify --local ci user "$DVC_USER"
+            dvc remote modify --local ci password "$DVC_PASSWORD"
+          fi
+          dvc pull -r ci models/best_model.onnx
+          cp models/best_model.onnx backend/app/best_model.onnx
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Backend image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: backend/Dockerfile
+          target: runtime
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.registry }}/skinwise-backend:${{ steps.meta.outputs.tag }}
+            ${{ steps.meta.outputs.registry }}/skinwise-backend:latest
+
+      - name: Frontend image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./frontend
+          target: runtime
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.registry }}/skinwise-frontend:${{ steps.meta.outputs.tag }}
+            ${{ steps.meta.outputs.registry }}/skinwise-frontend:latest
+
+  # Without the DEPLOY_RUNNER variable, the two environments are started on a temporary GitHub
+  # machine: the images are really deployed and tested, then the machine disappears.
+  # Set DEPLOY_RUNNER=self-hosted to deploy on your own machine (docs/deployment.md, step 5).
+  staging:
+    name: Deploy to staging
+    needs: build
+    runs-on: ${{ vars.DEPLOY_RUNNER || 'ubuntu-latest' }}
+    environment: staging
+    permissions:
+      contents: read
+      packages: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+          clean: false
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Deploy, test, roll back on failure
+        env:
+          REGISTRY: ${{ needs.build.outputs.registry }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: bash scripts/deploy.sh staging "$TAG"
+
+  prod:
+    name: Deploy to prod
+    needs: [build, staging]
+    runs-on: ${{ vars.DEPLOY_RUNNER || 'ubuntu-latest' }}
+    environment: production
+    permissions:
+      contents: read
+      packages: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+          clean: false
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Deploy, test, roll back on failure
+        env:
+          REGISTRY: ${{ needs.build.outputs.registry }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: bash scripts/deploy.sh prod "$TAG"
+
+  rollback:
+    name: Roll prod back
+    if: github.event_name == 'workflow_dispatch' && inputs.rollback_prod
+    runs-on: ${{ vars.DEPLOY_RUNNER || 'ubuntu-latest' }}
+    environment: production
+    permissions:
+      contents: read
+      packages: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          clean: false
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - run: bash scripts/deploy.sh prod --rollback

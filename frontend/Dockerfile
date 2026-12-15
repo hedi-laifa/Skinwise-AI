@@ -13,8 +13,8 @@ RUN npm ci --no-audit --no-fund
 FROM deps AS builder
 WORKDIR /app
 COPY . .
-# The API address is embedded in the JavaScript at build time
-ARG VITE_API_BASE_URL=http://localhost:8000
+# /api is forwarded to the backend by nginx (nginx.conf)
+ARG VITE_API_BASE_URL=/api
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
 RUN npm run build
 
