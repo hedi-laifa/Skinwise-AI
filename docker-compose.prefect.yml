@@ -2,7 +2,7 @@
 # SkinWise AI - Orchestration stack (Prefect)
 # Launch with: docker compose -f docker-compose.prefect.yml up -d --build
 #   Prefect UI : http://127.0.0.1:4200
-# prefect-flows serves the scheduled deployments (daily ingest, weekly retrain)
+# prefect-flows serves the scheduled deployments (daily ingest, monitoring every 6 h, weekly retrain)
 # defined in flows/skinwise_flow.py, using the training image.
 # ==============================================================================
 name: skinwise-orchestration
@@ -29,10 +29,19 @@ services:
     working_dir: /app
     environment:
       - PREFECT_API_URL=http://prefect-server:4200/api
+      - DVC_REMOTE=docker
+      # Folder analysed by the monitoring flow (monitoring/logs/prod to follow prod)
+      - MONITORING_LOG_DIR=${MONITORING_LOG_DIR:-monitoring/logs}
+      # Optional Slack/Discord webhook that receives the alerts
+      - ALERT_WEBHOOK_URL=${ALERT_WEBHOOK_URL:-}
     volumes:
       - .:/app
-      # MLflow runs were created on Kaggle: their artifact paths point to /kaggle/working/mlruns
-      - ./mlruns:/kaggle/working/mlruns
+      # Local DVC remote of the host (C:/Users/<you>/dvc-remote by default)
+      - type: bind
+        source: ${DVC_REMOTE_DIR:-${USERPROFILE:-${HOME}}/dvc-remote}
+        target: /dvc-remote
+        bind:
+          create_host_path: true
     depends_on:
       - prefect-server
     restart: on-failure

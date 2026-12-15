@@ -2,3 +2,6 @@
     remote = local_storage
 ['remote "local_storage"']
     url = C:\Users\HEDI\dvc-remote\skinwise
+# Same folder, as seen from the Prefect container (docker-compose.prefect.yml mounts it)
+['remote "docker"']
+    url = /dvc-remote/skinwise
